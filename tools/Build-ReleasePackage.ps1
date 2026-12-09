@@ -30,7 +30,7 @@ foreach ($directory in @('src', 'installer')) {
 }
 $docsRoot = Join-Path $packageRoot 'docs'
 New-Item -ItemType Directory -Path $docsRoot -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\INSTALLATION-FIREFOX.md') -Destination $docsRoot
+Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\firefox-installation.md') -Destination $docsRoot
 Copy-Item -LiteralPath (Join-Path $projectRoot 'docs\images') -Destination $docsRoot -Recurse
 
 Compress-Archive -Path (Join-Path $packageRoot '*') -DestinationPath $archivePath -CompressionLevel Optimal

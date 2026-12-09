@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.2 - 2026-12-09
+
+- Split the Firefox UI runtime into focused modules while keeping its AutoConfig entry point stable.
+- Updated installation, uninstallation, and Setup bundle checks to include the runtime modules.
+- Added a one-time uninstall/reinstall migration for existing profiles; Firefox profile data and saved SiteBar settings remain in place.
+- Standardized documentation filenames and added a guide to the project structure and naming conventions.
+
 ## v0.2.1 - 2026-12-09
 
 - Fixed the Setup Cancel button and Windows PowerShell script encoding.

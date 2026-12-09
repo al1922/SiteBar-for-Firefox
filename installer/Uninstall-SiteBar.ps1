@@ -90,6 +90,12 @@ foreach ($profilePath in $profilePaths) {
   if (Test-Path -LiteralPath $sourceLocale) {
     $profileFiles += [pscustomobject]@{ Source = $sourceLocale; Target = (Join-Path (Join-Path $profileChrome 'locales') 'sitebar-locales.js') }
   }
+  $sourceModules = Join-Path $sourceChrome 'modules'
+  if (Test-Path -LiteralPath $sourceModules) {
+    foreach ($module in Get-ChildItem -LiteralPath $sourceModules -File -Filter '*.js') {
+      $profileFiles += [pscustomobject]@{ Source = $module.FullName; Target = (Join-Path (Join-Path $profileChrome 'modules') $module.Name) }
+    }
+  }
   $sourceIcons = Join-Path $sourceChrome 'icons'
   if (Test-Path -LiteralPath $sourceIcons) {
     foreach ($icon in Get-ChildItem -LiteralPath $sourceIcons -File -Filter 'sitebar-*.svg') {
@@ -103,7 +109,7 @@ foreach ($profilePath in $profilePaths) {
     if ($sourceHash -eq $targetHash) {
       Remove-Item -LiteralPath $file.Target -Force
     } else {
-    Write-Warning "Kept modified profile file: $($file.Target)"
+      Write-Warning "Kept modified profile file: $($file.Target)"
     }
   }
 

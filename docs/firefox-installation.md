@@ -37,6 +37,17 @@ You can view the profile in **about:profiles**. Do not open the same profile sim
 
 ## Updating
 
+### Upgrading from v0.2.1 or earlier
+
+Version 0.2.2 stores the Firefox UI in modules under each profile's **chrome\modules** directory. Existing installations need a one-time reinstall so those files are copied into the profiles:
+
+1. Before using **Update files** or replacing the current app files, open the currently installed SiteBar Setup and select **Uninstall**.
+2. Extract the v0.2.2 release ZIP and run its **SiteBarSetup.exe**. Install it into the same Firefox profile or profiles.
+
+The uninstaller removes SiteBar files only when they still match the old installation; modified files are kept for review. Firefox profiles and their data, including saved SiteBar card settings, remain in place.
+
+### Later updates
+
 To update from a newer release, extract the new release ZIP and run **SiteBarSetup.exe**. In the manager screen, select **Update files**. Restart Firefox to load the updated files. This copies the release files into **%LOCALAPPDATA%\SiteBar\App**; it does not change AutoConfig or the Firefox profiles.
 
 When developing from source, build Setup with **tools\Build-Setup.ps1**. The release packaging script is **tools\Build-ReleasePackage.ps1**.

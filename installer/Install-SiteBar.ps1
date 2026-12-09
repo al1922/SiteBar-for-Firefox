@@ -12,6 +12,16 @@ $localDataRoot = Join-Path $env:LOCALAPPDATA 'SiteBar'
 $manifestPath = Join-Path $localDataRoot 'install-manifest.json'
 $firefoxAutoConfigSource = Join-Path $PSScriptRoot 'firefox'
 $sourceChrome = Join-Path $projectRoot 'src\chrome'
+$sourceModules = Join-Path $sourceChrome 'modules'
+$sourceModuleFiles = if (Test-Path -LiteralPath $sourceModules -PathType Container) {
+  @(Get-ChildItem -LiteralPath $sourceModules -File -Filter '*.js' | Sort-Object Name)
+} else {
+  @()
+}
+$requiredModuleNames = @('core.js', 'cards.js', 'toolbar.js', 'notifications.js', 'card-editor.js')
+$missingModuleNames = @($requiredModuleNames | Where-Object {
+  -not (Test-Path -LiteralPath (Join-Path $sourceModules $_) -PathType Leaf)
+})
 
 function Test-IsAdministrator {
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -90,6 +100,7 @@ if (Test-Path -LiteralPath $manifestPath) {
 }
 if (-not (Test-Path -LiteralPath (Join-Path $sourceChrome 'sitebar.uc.js')) -or
     -not (Test-Path -LiteralPath (Join-Path $sourceChrome 'locales\sitebar-locales.js')) -or
+    $sourceModuleFiles.Count -eq 0 -or $missingModuleNames.Count -gt 0 -or
     -not (Test-Path -LiteralPath (Join-Path $firefoxAutoConfigSource 'mozilla.cfg')) -or
     -not (Test-Path -LiteralPath (Join-Path $firefoxAutoConfigSource 'defaults\pref\autoconfig.js'))) {
   throw 'Required SiteBar or Firefox startup files are missing from the package.'
@@ -140,6 +151,8 @@ foreach ($candidateProfilePath in $ProfilePaths) {
   $profileTargets += (Join-Path $candidateChrome 'sitebar.uc.js')
   $profileTargets += (Join-Path $candidateLocaleDirectory 'sitebar-locales.js')
   $profileTargets += @($sourceIcons | ForEach-Object { Join-Path $candidateIconDirectory $_.Name })
+  $candidateModuleDirectory = Join-Path $candidateChrome 'modules'
+  $profileTargets += @($sourceModuleFiles | ForEach-Object { Join-Path $candidateModuleDirectory $_.Name })
 }
 $profileConflicts = @($profileTargets | Where-Object { Test-Path -LiteralPath $_ })
 if ($profileConflicts.Count -gt 0) {
@@ -172,14 +185,21 @@ try {
     $candidateChrome = Join-Path $candidateProfilePath 'chrome'
     $candidateIconDirectory = Join-Path $candidateChrome 'icons'
     $candidateLocaleDirectory = Join-Path $candidateChrome 'locales'
+    $candidateModuleDirectory = Join-Path $candidateChrome 'modules'
     $null = New-Item -ItemType Directory -Force -Path $candidateIconDirectory
     $null = New-Item -ItemType Directory -Force -Path $candidateLocaleDirectory
+    $null = New-Item -ItemType Directory -Force -Path $candidateModuleDirectory
     $profileScriptTarget = Join-Path $candidateChrome 'sitebar.uc.js'
     Copy-Item -LiteralPath (Join-Path $sourceChrome 'sitebar.uc.js') -Destination $profileScriptTarget
     $installedTargets += $profileScriptTarget
     $profileLocaleTarget = Join-Path $candidateLocaleDirectory 'sitebar-locales.js'
     Copy-Item -LiteralPath $sourceLocale -Destination $profileLocaleTarget
     $installedTargets += $profileLocaleTarget
+    foreach ($module in $sourceModuleFiles) {
+      $profileModuleTarget = Join-Path $candidateModuleDirectory $module.Name
+      Copy-Item -LiteralPath $module.FullName -Destination $profileModuleTarget
+      $installedTargets += $profileModuleTarget
+    }
     foreach ($icon in $sourceIcons) {
       $profileIconTarget = Join-Path $candidateIconDirectory $icon.Name
       Copy-Item -LiteralPath $icon.FullName -Destination $profileIconTarget

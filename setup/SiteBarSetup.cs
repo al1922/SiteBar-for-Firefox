@@ -1109,6 +1109,11 @@ internal static class SiteBarSetup
             File.Exists(Path.Combine(root, "installer", "Install-SiteBar.ps1")) &&
             File.Exists(Path.Combine(root, "installer", "Uninstall-SiteBar.ps1")) &&
             File.Exists(Path.Combine(root, "installer", "firefox", "mozilla.cfg")) &&
-            File.Exists(Path.Combine(root, "src", "chrome", "sitebar.uc.js"));
+            File.Exists(Path.Combine(root, "src", "chrome", "sitebar.uc.js")) &&
+            File.Exists(Path.Combine(root, "src", "chrome", "modules", "core.js")) &&
+            File.Exists(Path.Combine(root, "src", "chrome", "modules", "cards.js")) &&
+            File.Exists(Path.Combine(root, "src", "chrome", "modules", "toolbar.js")) &&
+            File.Exists(Path.Combine(root, "src", "chrome", "modules", "notifications.js")) &&
+            File.Exists(Path.Combine(root, "src", "chrome", "modules", "card-editor.js"));
     }
 }
