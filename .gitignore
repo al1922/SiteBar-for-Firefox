@@ -1,0 +1,15 @@
+# Local Firefox runtime: downloaded browser binaries and personal profile data.
+/runtime/
+
+# Build outputs are created locally from the checked-in source.
+/launcher/*.exe
+/SiteBarSetup.exe
+/dist/
+*.pdb
+
+# Local editor and operating-system files.
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.user
+*.suo
