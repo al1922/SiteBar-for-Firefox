@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [string]$FirefoxPath,
   [string]$ProfilePath,
@@ -23,7 +23,7 @@ function Resolve-FirefoxPath {
   if ($FirefoxPath) {
     $resolved = (Resolve-Path -LiteralPath $FirefoxPath).Path
     if ([System.IO.Path]::GetFileName($resolved) -ine 'firefox.exe') {
-      throw 'FirefoxPath musi wskazywać na plik firefox.exe.'
+      throw 'FirefoxPath must point to a file named firefox.exe.'
     }
     return $resolved
   }
@@ -36,9 +36,9 @@ function Resolve-FirefoxPath {
 
   if ($candidates.Count -eq 1) { return (Resolve-Path -LiteralPath $candidates[0]).Path }
   if ($candidates.Count -gt 1) {
-    throw 'Znaleziono kilka instalacji Firefoksa. Podaj właściwą ścieżkę parametrem -FirefoxPath.'
+    throw 'More than one Firefox installation was found. Specify the correct path with -FirefoxPath.'
   }
-  throw 'Nie znaleziono firefox.exe. Podaj jego ścieżkę parametrem -FirefoxPath.'
+  throw 'Firefox was not found. Specify the path to firefox.exe with -FirefoxPath.'
 }
 
 function Get-RegisteredFirefoxProfiles {
@@ -80,19 +80,19 @@ function Get-RegisteredFirefoxProfiles {
 }
 
 if (-not (Test-IsAdministrator)) {
-  throw 'Instalacja zapisuje AutoConfig w katalogu programu Firefoksa. Uruchom PowerShell jako administrator.'
+  throw 'Installation writes Firefox startup files. Run Setup with administrator approval.'
 }
 if (@(Get-Process -Name firefox -ErrorAction SilentlyContinue).Count -gt 0) {
-  throw 'Zamknij wszystkie okna i procesy Firefoksa przed instalacją.'
+  throw 'Close all Firefox windows before installing SiteBar.'
 }
 if (Test-Path -LiteralPath $manifestPath) {
-  throw 'SiteBar jest już zainstalowany. Najpierw uruchom Uninstall-SiteBar.ps1, a potem instalator ponownie.'
+  throw 'SiteBar is already installed. Uninstall it before running Setup again.'
 }
 if (-not (Test-Path -LiteralPath (Join-Path $sourceChrome 'sitebar.uc.js')) -or
     -not (Test-Path -LiteralPath (Join-Path $sourceChrome 'locales\sitebar-locales.js')) -or
     -not (Test-Path -LiteralPath (Join-Path $firefoxAutoConfigSource 'mozilla.cfg')) -or
     -not (Test-Path -LiteralPath (Join-Path $firefoxAutoConfigSource 'defaults\pref\autoconfig.js'))) {
-  throw 'Brakuje plików źródłowych SiteBar lub szablonów AutoConfig.'
+  throw 'Required SiteBar or Firefox startup files are missing from the package.'
 }
 
 $firefoxExe = Resolve-FirefoxPath
@@ -100,11 +100,11 @@ $firefoxDirectory = Split-Path -Parent $firefoxExe
 $autoConfigJsTarget = Join-Path $firefoxDirectory 'defaults\pref\autoconfig.js'
 $mozillaCfgTarget = Join-Path $firefoxDirectory 'mozilla.cfg'
 if (-not (Test-Path -LiteralPath (Split-Path -Parent $autoConfigJsTarget))) {
-  throw 'Nie znaleziono defaults\pref w wybranej instalacji Firefoksa.'
+  throw 'The selected Firefox installation does not contain defaults\pref.'
 }
 $conflicts = @(@($autoConfigJsTarget, $mozillaCfgTarget) | Where-Object { Test-Path -LiteralPath $_ })
 if ($conflicts.Count -gt 0) {
-  throw "Wykryto istniejący AutoConfig. Instalator niczego nie nadpisze: $($conflicts -join ', ')"
+  throw "Firefox already has startup configuration files. Setup will not replace them: $($conflicts -join ', ')"
 }
 
 $projectPrefix = $projectRoot.TrimEnd('\') + '\'
@@ -148,17 +148,15 @@ if ($profileConflicts.Count -gt 0) {
 
 $firefoxVersion = (Get-Item -LiteralPath $firefoxExe).VersionInfo.ProductVersion
 Write-Host ''
-Write-Host 'SiteBar zainstaluje się w wybranej instalacji Firefoksa:' -ForegroundColor Yellow
+Write-Host 'SiteBar will be installed in this Firefox installation:' -ForegroundColor Cyan
 Write-Host "  Firefox: $firefoxExe ($firefoxVersion)"
 Write-Host "  Firefox profile(s): $($ProfilePaths -join '; ')"
-Write-Host '  Zmieni pliki defaults\pref\autoconfig.js oraz mozilla.cfg.'
-Write-Host 'AutoConfig działa na poziomie instalacji Firefoksa, nie pojedynczego profilu.' -ForegroundColor Red
-Write-Host 'Sandbox AutoConfig zostanie wyłączony dla tej instalacji. Skrypt SiteBar załaduje się tylko w profilu zawierającym chrome\sitebar.uc.js.' -ForegroundColor Red
-Write-Host 'Nie uruchamiaj tego instalatora, jeśli nie akceptujesz tego zakresu.' -ForegroundColor Red
+Write-Host '  Setup updates Firefox startup files and adds SiteBar to the selected profile(s).'
+Write-Host '  Your profile data stays unchanged. Existing startup files are never replaced.'
 if (-not $ApprovedFromGui) {
-  $confirmation = Read-Host 'Aby kontynuować, wpisz INSTALUJ'
-  if ($confirmation -cne 'INSTALUJ') {
-    Write-Output 'Anulowano. Nie wprowadzono zmian.'
+  $confirmation = Read-Host 'Type INSTALL to continue'
+  if ($confirmation -cne 'INSTALL') {
+    Write-Output 'Canceled. No changes were made.'
     exit 0
   }
 } else {

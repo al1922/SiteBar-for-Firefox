@@ -1,3 +1,7 @@
+param(
+  [string]$OutputPath
+)
+
 $ErrorActionPreference = 'Stop'
 
 $projectRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -11,7 +15,15 @@ if (-not $compiler) {
 }
 
 $sourcePath = Join-Path $projectRoot 'setup\SiteBarSetup.cs'
-$outputPath = Join-Path $projectRoot 'SiteBarSetup.exe'
+$outputPath = if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+  Join-Path $projectRoot 'SiteBarSetup.exe'
+} elseif ([System.IO.Path]::IsPathRooted($OutputPath)) {
+  [System.IO.Path]::GetFullPath($OutputPath)
+} else {
+  [System.IO.Path]::GetFullPath((Join-Path $projectRoot $OutputPath))
+}
+$outputDirectory = Split-Path -Parent $outputPath
+New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
 if (-not (Test-Path -LiteralPath $sourcePath)) {
   throw "Setup source file was not found: $sourcePath"
 }

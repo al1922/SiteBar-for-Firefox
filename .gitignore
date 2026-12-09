@@ -4,6 +4,7 @@
 # Build outputs are created locally from the checked-in source.
 /setup/*.exe
 /SiteBarSetup.exe
+/SiteBarSetup-*.exe
 /dist/
 *.pdb
 

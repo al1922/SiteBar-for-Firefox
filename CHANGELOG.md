@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.2.1 - 2026-12-09
+
+- Fixed the Setup Cancel button and Windows PowerShell script encoding.
+- Changed installer and uninstaller messages to English.
+- Added repair of stale Firefox shortcuts and desktop launchers that point to the removed prototype runtime.
+- Restored or repaired the Firefox desktop shortcut after SiteBar is uninstalled.
+- Made installation into all detected Firefox profiles the default.
+- Simplified the Windows Setup window to a compact layout with a short summary and a clear Firefox-close reminder.
+
 ## v0.2.0 - 2026-12-09
 
 - Added installation into one or all existing Firefox profiles registered in the current Windows account.

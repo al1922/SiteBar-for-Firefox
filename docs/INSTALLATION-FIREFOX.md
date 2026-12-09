@@ -17,7 +17,7 @@ The installer copies two AutoConfig files into the selected Firefox installation
 
 SiteBar does not change a profile's Firefox language. It reads Firefox's resolved application locale and uses the matching strings from the bundled localization catalog. It currently includes 46 locale entries covering 44 languages, with English as the fallback. Firefox's language settings and installed language packs determine which interface locales are available; see Mozilla's [language guide](https://support.mozilla.org/en-US/kb/use-firefox-another-language). Restart Firefox after changing its interface language to load the corresponding SiteBar language.
 
-Setup lists registered Firefox profiles, lets you browse to another existing profile folder, and can install to all profiles registered in the current Windows account. It does not create a new profile. SiteBar loads automatically whenever Firefox opens one of the selected profiles, regardless of the Firefox shortcut or launch method. Choose **All profiles** to have SiteBar in every profile registered at installation time. Profiles created later need to be installed separately.
+Setup selects **All profiles** by default. This includes profiles registered in the current Windows account when Setup runs. You can choose a single profile instead, or browse to another existing profile folder. Setup does not create profiles. SiteBar loads automatically whenever Firefox opens a profile where it is installed, regardless of the Firefox shortcut or launch method. Profiles created later need to be installed separately.
 
 Do not continue if you do not accept running AutoConfig with its sandbox disabled. The installer stops if it finds an existing **autoconfig.js** or **mozilla.cfg** in the program directory; it will not merge or overwrite an existing configuration.
 
@@ -25,8 +25,8 @@ Do not continue if you do not accept running AutoConfig with its sandbox disable
 
 1. Download the [latest Windows installer package (ZIP)](https://github.com/al1922/SiteBar-for-Firefox/releases/latest/download/SiteBar-for-Firefox-Windows.zip) and extract it to a folder. You do not need the repository's source-code archive.
 2. Close all Firefox windows.
-3. Double-click **SiteBarSetup.exe**. Select the Firefox installation and either one existing profile or **All profiles**.
-4. Read the AutoConfig notice, acknowledge it, and select **Install**.
+3. Double-click **SiteBarSetup.exe**. Select the Firefox installation. **All profiles** is selected by default; choose one existing profile to limit the installation.
+4. Read the setup notice, accept the change, and select **Install**.
 5. Approve the Windows administrator prompt. Setup adds SiteBar to the selected profile or profiles.
 
 Setup does not request administrator privileges until you click **Install**. It does not create profiles or alter their Firefox language. **All profiles** means profiles registered for the current Windows account.
@@ -49,4 +49,4 @@ A Firefox update may change or remove AutoConfig files in the program directory.
 2. Open **SiteBar Setup** from the Start menu.
 3. Select **Uninstall** and approve the Windows administrator prompt.
 
-The uninstaller removes AutoConfig files only when their contents match the hashes recorded during installation. It preserves modified files for manual review. It keeps all selected Firefox profiles and their data, including history, cookies, and saved logins.
+The uninstaller removes AutoConfig files only when their contents match the hashes recorded during installation. It preserves modified files for manual review. It keeps all selected Firefox profiles and their data, including history, cookies, and saved logins. The Firefox desktop shortcut remains available and opens the installed Firefox application.

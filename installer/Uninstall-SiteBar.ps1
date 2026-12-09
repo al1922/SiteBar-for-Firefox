@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([switch]$ApprovedFromGui)
 
 $ErrorActionPreference = 'Stop'
@@ -13,13 +13,13 @@ function Test-IsAdministrator {
 }
 
 if (-not (Test-IsAdministrator)) {
-  throw 'Odinstalowanie usuwa AutoConfig z katalogu programu Firefoksa. Uruchom PowerShell jako administrator.'
+  throw 'Uninstalling removes Firefox startup files. Run Setup with administrator approval.'
 }
 if (@(Get-Process -Name firefox -ErrorAction SilentlyContinue).Count -gt 0) {
-  throw 'Zamknij wszystkie okna i procesy Firefoksa przed odinstalowaniem.'
+  throw 'Close all Firefox windows before uninstalling SiteBar.'
 }
 if (-not (Test-Path -LiteralPath $manifestPath)) {
-  throw "Nie znaleziono manifestu instalacji: $manifestPath"
+  throw "The SiteBar installation manifest was not found: $manifestPath"
 }
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
@@ -27,7 +27,7 @@ $firefoxDirectory = [System.IO.Path]::GetFullPath([string]$manifest.firefoxDirec
 $firefoxExe = [System.IO.Path]::GetFullPath([string]$manifest.firefoxExe)
 if ([System.IO.Path]::GetFileName($firefoxExe) -ine 'firefox.exe' -or
     -not [string]::Equals((Split-Path -Parent $firefoxExe), $firefoxDirectory, [System.StringComparison]::OrdinalIgnoreCase)) {
-  throw 'Manifest instalacji nie wskazuje zgodnie na katalog programu Firefoksa. Nie wprowadzono zmian.'
+  throw 'The installation manifest does not point to a valid Firefox folder. No changes were made.'
 }
 $profilePathValues = if ($manifest.profilePaths) { @($manifest.profilePaths) } else { @($manifest.profilePath) }
 $profilePaths = @($profilePathValues | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetFullPath([string]$_) } | Select-Object -Unique)
@@ -51,16 +51,16 @@ foreach ($file in $globalFiles) {
 }
 
 Write-Host ''
-Write-Host 'Odinstalator usunie wyłącznie pliki AutoConfig zgodne z manifestem SiteBar.' -ForegroundColor Yellow
-Write-Host "Pozostawi wybrane profile Firefoksa i ich dane: $($profilePaths -join '; ')"
+Write-Host 'Setup will remove only Firefox startup files that still match the SiteBar manifest.' -ForegroundColor Cyan
+Write-Host "Firefox profiles and their data will be kept: $($profilePaths -join '; ')"
 if ($modifiedGlobalFiles.Count -gt 0) {
-  Write-Host 'Te pliki zmieniły się od instalacji i zostaną zachowane:' -ForegroundColor Red
+  Write-Host 'These files were changed after installation and will be kept:' -ForegroundColor Yellow
   $modifiedGlobalFiles | ForEach-Object { Write-Host "  $_" }
 }
 if (-not $ApprovedFromGui) {
-  $confirmation = Read-Host 'Aby kontynuować, wpisz USUN'
-  if ($confirmation -cne 'USUN') {
-    Write-Output 'Anulowano. Nie wprowadzono zmian.'
+  $confirmation = Read-Host 'Type REMOVE to continue'
+  if ($confirmation -cne 'REMOVE') {
+    Write-Output 'Canceled. No changes were made.'
     exit 0
   }
 } else {
@@ -72,9 +72,9 @@ foreach ($file in $globalFiles) {
   $currentHash = (Get-FileHash -LiteralPath $file.Path -Algorithm SHA256).Hash
   if ($file.Hash -and $currentHash -eq $file.Hash) {
     Remove-Item -LiteralPath $file.Path -Force
-    Write-Output "Usunięto: $($file.Path)"
+    Write-Output "Removed: $($file.Path)"
   } else {
-    Write-Warning "Zachowano zmieniony plik: $($file.Path)"
+    Write-Warning "Kept modified file: $($file.Path)"
   }
 }
 
@@ -103,7 +103,7 @@ foreach ($profilePath in $profilePaths) {
     if ($sourceHash -eq $targetHash) {
       Remove-Item -LiteralPath $file.Target -Force
     } else {
-      Write-Warning "Zachowano zmodyfikowany plik profilu: $($file.Target)"
+    Write-Warning "Kept modified profile file: $($file.Target)"
     }
   }
 
@@ -130,7 +130,7 @@ if ($modifiedGlobalFiles.Count -eq 0) {
   foreach ($pathFile in @((Join-Path $localDataRoot 'firefox.path'), (Join-Path $localDataRoot 'profile.path'), (Join-Path $localDataRoot 'profiles.path'))) {
     if (Test-Path -LiteralPath $pathFile) { Remove-Item -LiteralPath $pathFile -Force }
   }
-  Write-Output 'SiteBar configuration was removed. Firefox profile data was kept.'
+  Write-Output 'SiteBar was removed. Firefox profile data was kept.'
 } else {
-  Write-Warning "Manifest pozostawiono w $manifestPath, ponieważ zmienione pliki AutoConfig wymagają ręcznego sprawdzenia."
+  Write-Warning "The manifest was kept at $manifestPath because modified Firefox startup files need manual review."
 }

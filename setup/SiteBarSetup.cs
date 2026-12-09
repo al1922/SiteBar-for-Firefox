@@ -194,7 +194,11 @@ internal static class SiteBarSetup
             Directory.Delete(obsoleteLauncherDirectory);
         }
 
-        string sourceSetup = Path.Combine(sourceRoot, "SiteBarSetup.exe");
+        string sourceSetup = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
+        if (!String.Equals(Path.GetDirectoryName(sourceSetup), Path.GetFullPath(sourceRoot), StringComparison.OrdinalIgnoreCase))
+        {
+            sourceSetup = Path.Combine(sourceRoot, "SiteBarSetup.exe");
+        }
         string destinationSetup = Path.Combine(ApplicationRoot, "SiteBarSetup.exe");
         if (!File.Exists(sourceSetup))
         {
@@ -247,7 +251,7 @@ internal static class SiteBarSetup
 
         public override string ToString()
         {
-            if (IsAllProfiles) return "All profiles for this Windows account (" + ProfileCount + ")";
+            if (IsAllProfiles) return "All profiles (recommended) — " + ProfileCount + " found";
             return (IsDefault ? Name + " (Default)" : Name) + " — " + Path;
         }
     }
@@ -364,6 +368,216 @@ internal static class SiteBarSetup
         }
     }
 
+    private static int RepairStaleFirefoxShortcuts(string firefoxExe)
+    {
+        if (String.IsNullOrEmpty(firefoxExe) || !File.Exists(firefoxExe)) return 0;
+
+        string pinnedTaskbar = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar");
+        string[] roots = {
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+            pinnedTaskbar
+        };
+        Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType == null) return 0;
+
+        object shell = null;
+        int repairedCount = 0;
+        try
+        {
+            shell = Activator.CreateInstance(shellType);
+            foreach (string root in roots)
+            {
+                if (String.IsNullOrEmpty(root) || !Directory.Exists(root)) continue;
+                string[] shortcutPaths;
+                try { shortcutPaths = Directory.GetFiles(root, "*.lnk", SearchOption.AllDirectories); }
+                catch { continue; }
+
+                foreach (string shortcutPath in shortcutPaths)
+                {
+                    object shortcut = null;
+                    try
+                    {
+                        shortcut = shellType.InvokeMember(
+                            "CreateShortcut",
+                            BindingFlags.InvokeMethod,
+                            null,
+                            shell,
+                            new object[] { shortcutPath });
+                        Type shortcutType = shortcut.GetType();
+                        string oldTarget = Convert.ToString(shortcutType.InvokeMember(
+                            "TargetPath", BindingFlags.GetProperty, null, shortcut, null)) ?? "";
+                        string targetName = Path.GetFileName(oldTarget);
+                        bool isFirefoxShortcut =
+                            String.Equals(targetName, "firefox.exe", StringComparison.OrdinalIgnoreCase) ||
+                            String.Equals(targetName, "private_browsing.exe", StringComparison.OrdinalIgnoreCase);
+                        bool isStaleTarget = !File.Exists(oldTarget) ||
+                            oldTarget.IndexOf(".sitebar-poc", StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (!isFirefoxShortcut || !isStaleTarget) continue;
+
+                        string arguments = Convert.ToString(shortcutType.InvokeMember(
+                            "Arguments", BindingFlags.GetProperty, null, shortcut, null)) ?? "";
+                        if (String.Equals(targetName, "private_browsing.exe", StringComparison.OrdinalIgnoreCase) &&
+                            arguments.IndexOf("-private-window", StringComparison.OrdinalIgnoreCase) < 0)
+                        {
+                            arguments = (arguments + " -private-window").Trim();
+                        }
+
+                        shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { firefoxExe });
+                        shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { Path.GetDirectoryName(firefoxExe) });
+                        shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { firefoxExe + ",0" });
+                        shortcutType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { arguments });
+                        shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+                        repairedCount++;
+                    }
+                    catch
+                    {
+                    }
+                    finally
+                    {
+                        if (shortcut != null && Marshal.IsComObject(shortcut)) Marshal.FinalReleaseComObject(shortcut);
+                    }
+                }
+            }
+            if (ReplaceDesktopFirefoxLauncher(firefoxExe)) repairedCount++;
+        }
+        finally
+        {
+            if (shell != null && Marshal.IsComObject(shell)) Marshal.FinalReleaseComObject(shell);
+        }
+        return repairedCount;
+    }
+
+    private static bool ReplaceDesktopFirefoxLauncher(string firefoxExe)
+    {
+        string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        string desktopLauncher = Path.Combine(desktop, "Firefox.exe");
+        if (!File.Exists(desktopLauncher)) return false;
+
+        FileVersionInfo version = FileVersionInfo.GetVersionInfo(desktopLauncher);
+        if (!String.Equals(version.ProductName, "Firefox", StringComparison.OrdinalIgnoreCase) ||
+            !String.Equals(version.OriginalFilename, "desktop-launcher.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string shortcutPath = Path.Combine(desktop, "Firefox.lnk");
+        string backupDirectory = Path.Combine(LocalDataRoot, "Backups");
+        Directory.CreateDirectory(backupDirectory);
+        string backupPath = Path.Combine(
+            backupDirectory,
+            "Firefox-desktop-launcher-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".exe");
+        if (File.Exists(backupPath)) return false;
+
+        bool hadShortcut = File.Exists(shortcutPath);
+        string shortcutBackupPath = null;
+        if (hadShortcut)
+        {
+            shortcutBackupPath = Path.Combine(
+                backupDirectory,
+                "Firefox-desktop-shortcut-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".lnk");
+            if (File.Exists(shortcutBackupPath)) return false;
+            File.Copy(shortcutPath, shortcutBackupPath, false);
+        }
+
+        try
+        {
+            File.Move(desktopLauncher, backupPath);
+            CreateShortcut(shortcutPath, firefoxExe, "Open Firefox");
+            return true;
+        }
+        catch
+        {
+            if (!File.Exists(desktopLauncher) && File.Exists(backupPath))
+            {
+                File.Move(backupPath, desktopLauncher);
+            }
+            if (!hadShortcut && File.Exists(shortcutPath)) File.Delete(shortcutPath);
+            else if (hadShortcut && shortcutBackupPath != null && File.Exists(shortcutBackupPath))
+            {
+                File.Copy(shortcutBackupPath, shortcutPath, true);
+            }
+            return false;
+        }
+    }
+
+    private static bool EnsureDesktopFirefoxShortcut(string firefoxExe)
+    {
+        if (String.IsNullOrEmpty(firefoxExe) || !File.Exists(firefoxExe)) return false;
+
+        string shortcutPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            "Firefox.lnk");
+        if (!File.Exists(shortcutPath))
+        {
+            CreateShortcut(shortcutPath, firefoxExe, "Open Firefox");
+            if (!File.Exists(shortcutPath)) return false;
+            NotifyShellOfShortcutChange();
+            return true;
+        }
+
+        Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+        if (shellType == null) return false;
+        object shell = null;
+        object shortcut = null;
+        try
+        {
+            shell = Activator.CreateInstance(shellType);
+            shortcut = shellType.InvokeMember(
+                "CreateShortcut",
+                BindingFlags.InvokeMethod,
+                null,
+                shell,
+                new object[] { shortcutPath });
+            Type shortcutType = shortcut.GetType();
+            string oldTarget = Convert.ToString(shortcutType.InvokeMember(
+                "TargetPath", BindingFlags.GetProperty, null, shortcut, null)) ?? "";
+            string targetName = Path.GetFileName(oldTarget);
+            bool pointsToFirefox =
+                String.Equals(targetName, "firefox.exe", StringComparison.OrdinalIgnoreCase) ||
+                String.Equals(targetName, "private_browsing.exe", StringComparison.OrdinalIgnoreCase);
+            bool isStale = !File.Exists(oldTarget) ||
+                oldTarget.IndexOf(".sitebar-poc", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isStale || (File.Exists(oldTarget) && !pointsToFirefox)) return false;
+
+            string arguments = Convert.ToString(shortcutType.InvokeMember(
+                "Arguments", BindingFlags.GetProperty, null, shortcut, null)) ?? "";
+            if (String.Equals(targetName, "private_browsing.exe", StringComparison.OrdinalIgnoreCase) &&
+                arguments.IndexOf("-private-window", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                arguments = (arguments + " -private-window").Trim();
+            }
+            shortcutType.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { firefoxExe });
+            shortcutType.InvokeMember("WorkingDirectory", BindingFlags.SetProperty, null, shortcut, new object[] { Path.GetDirectoryName(firefoxExe) });
+            shortcutType.InvokeMember("Description", BindingFlags.SetProperty, null, shortcut, new object[] { "Open Firefox" });
+            shortcutType.InvokeMember("IconLocation", BindingFlags.SetProperty, null, shortcut, new object[] { firefoxExe + ",0" });
+            shortcutType.InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { arguments });
+            shortcutType.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+            NotifyShellOfShortcutChange();
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (shortcut != null && Marshal.IsComObject(shortcut)) Marshal.FinalReleaseComObject(shortcut);
+            if (shell != null && Marshal.IsComObject(shell)) Marshal.FinalReleaseComObject(shell);
+        }
+    }
+
+    private static void NotifyShellOfShortcutChange()
+    {
+        try { SHChangeNotify(0x08000000, 0, IntPtr.Zero, IntPtr.Zero); }
+        catch { }
+    }
+
+    [DllImport("shell32.dll")]
+    private static extern void SHChangeNotify(int eventId, uint flags, IntPtr item1, IntPtr item2);
+
     private static void CreateSetupShortcut()
     {
         string programs = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
@@ -414,14 +628,17 @@ internal static class SiteBarSetup
         private readonly Button updateButton = new Button();
         private readonly Button uninstallButton = new Button();
         private readonly Button closeButton = new Button();
+        private readonly Label closeFirefoxTitle = new Label();
         private readonly Label heading = new Label();
         private readonly Label intro = new Label();
         private readonly Label firefoxLabel = new Label();
         private readonly Label profileLabel = new Label();
+        private readonly Label profilesHint = new Label();
         private readonly TextBox details = new TextBox();
         private readonly Label status = new Label();
         private readonly ProgressBar progress = new ProgressBar();
         private bool busy;
+        private string firefoxPathBeforeUninstall = "";
 
         internal SetupForm()
         {
@@ -430,68 +647,77 @@ internal static class SiteBarSetup
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(700, 500);
+            ClientSize = new Size(620, 440);
             Font = new Font("Segoe UI", 9F);
 
-            heading.SetBounds(24, 18, 650, 32);
-            heading.Font = new Font("Segoe UI", 18F, FontStyle.Bold);
+            heading.SetBounds(20, 16, 580, 26);
+            heading.Font = new Font("Segoe UI", 15F, FontStyle.Bold);
             heading.Text = "SiteBar for Firefox";
 
-            intro.SetBounds(24, 55, 650, 46);
-            intro.Text = "Keep website cards in a Firefox sidebar. Choose the Firefox profile where SiteBar should appear.";
+            intro.SetBounds(20, 47, 580, 24);
+            intro.Text = "Add your favorite websites to the Firefox sidebar.";
 
-            firefoxLabel.SetBounds(24, 112, 650, 22);
+            closeFirefoxTitle.SetBounds(20, 80, 580, 20);
+            closeFirefoxTitle.Text = "Close all Firefox windows before installing or uninstalling.";
+            closeFirefoxTitle.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
+            closeFirefoxTitle.ForeColor = Color.FromArgb(173, 86, 0);
+
+            firefoxLabel.SetBounds(20, 116, 580, 19);
             firefoxLabel.Text = "Firefox installation";
-            firefoxPaths.SetBounds(24, 137, 535, 28);
+            firefoxPaths.SetBounds(20, 137, 470, 25);
             firefoxPaths.DropDownStyle = ComboBoxStyle.DropDownList;
             firefoxPaths.SelectedIndexChanged += delegate { UpdateInstallButton(); };
-            browseButton.SetBounds(570, 136, 104, 29);
+            browseButton.SetBounds(500, 136, 100, 27);
             browseButton.Text = "Browse...";
             browseButton.Click += BrowseForFirefox;
 
-            profileLabel.SetBounds(24, 178, 650, 20);
-            profileLabel.Text = "Firefox profile";
-            profileChoices.SetBounds(24, 201, 535, 28);
+            profileLabel.SetBounds(20, 177, 580, 19);
+            profileLabel.Text = "Install SiteBar into";
+            profileChoices.SetBounds(20, 198, 470, 25);
             profileChoices.DropDownStyle = ComboBoxStyle.DropDownList;
-            profileChoices.DropDownWidth = 650;
-            profileChoices.SelectedIndexChanged += delegate { UpdateInstallButton(); };
-            browseProfileButton.SetBounds(570, 200, 104, 29);
+            profileChoices.DropDownWidth = 580;
+            profileChoices.SelectedIndexChanged += delegate { UpdateInstallButton(); UpdateProfilesHint(); };
+            browseProfileButton.SetBounds(500, 197, 100, 27);
             browseProfileButton.Text = "Browse...";
             browseProfileButton.Click += BrowseForProfile;
 
-            details.SetBounds(24, 239, 650, 93);
+            profilesHint.SetBounds(20, 227, 580, 18);
             details.Multiline = true;
             details.ReadOnly = true;
-            details.ScrollBars = ScrollBars.Vertical;
-            details.Text = "Setup adds two AutoConfig files to the selected Firefox installation and disables the AutoConfig sandbox for that installation. SiteBar is installed only in the profile or profiles you choose; existing data and language are kept.\r\n\r\nThe installer will not overwrite existing AutoConfig or SiteBar files.";
+            details.ScrollBars = ScrollBars.None;
+            details.WordWrap = true;
+            details.BorderStyle = BorderStyle.FixedSingle;
+            details.SetBounds(20, 250, 580, 72);
+            details.Text = "SiteBar adds a sidebar to Firefox by changing two startup files. Your bookmarks, passwords, history, and language stay unchanged. If those files already contain another custom setup, Setup stops without changing them.";
 
-            installConsent.SetBounds(24, 343, 650, 43);
-            installConsent.Text = "I understand and accept these changes to the selected Firefox installation.";
+            installConsent.SetBounds(20, 334, 580, 25);
+            installConsent.Text = "I understand Setup will change Firefox startup settings to load the SiteBar sidebar.";
             installConsent.CheckedChanged += delegate { UpdateInstallButton(); };
 
-            status.SetBounds(24, 395, 650, 22);
-            status.Text = "Close all Firefox windows before installing or uninstalling.";
-            progress.SetBounds(24, 423, 650, 12);
+            status.SetBounds(20, 367, 580, 18);
+            status.Text = "Choose a Firefox installation and profile.";
+            progress.SetBounds(20, 390, 580, 5);
             progress.Style = ProgressBarStyle.Marquee;
             progress.Visible = false;
 
-            installButton.SetBounds(390, 454, 132, 32);
+            installButton.SetBounds(380, 400, 110, 30);
             installButton.Text = "Install";
             installButton.Click += InstallClicked;
-            updateButton.SetBounds(354, 454, 104, 32);
+            updateButton.SetBounds(260, 400, 110, 30);
             updateButton.Text = "Update files";
             updateButton.Click += UpdateClicked;
-            uninstallButton.SetBounds(466, 454, 96, 32);
+            uninstallButton.SetBounds(380, 400, 110, 30);
             uninstallButton.Text = "Uninstall";
             uninstallButton.Click += UninstallClicked;
-            closeButton.SetBounds(574, 454, 100, 32);
+            closeButton.SetBounds(500, 400, 100, 30);
             closeButton.Text = "Close";
             closeButton.DialogResult = DialogResult.Cancel;
+            closeButton.Click += delegate { Close(); };
             CancelButton = closeButton;
 
             Controls.AddRange(new Control[] {
                 heading, intro, firefoxLabel, firefoxPaths, browseButton,
-                profileLabel, profileChoices, browseProfileButton, details, installConsent, status,
+                closeFirefoxTitle, profileLabel, profileChoices, browseProfileButton, profilesHint, details, installConsent, status,
                 progress, installButton, updateButton,
                 uninstallButton, closeButton
             });
@@ -500,7 +726,7 @@ internal static class SiteBarSetup
             if (firefoxPaths.Items.Count == 1) firefoxPaths.SelectedIndex = 0;
             if (firefoxPaths.Items.Count > 1)
             {
-                intro.Text = "More than one Firefox installation was found. Choose the one to use for SiteBar.";
+                intro.Text = "More than one Firefox installation was found. Choose the one where SiteBar should be installed.";
             }
 
             FirefoxProfileOption[] detectedProfiles = FindFirefoxProfiles();
@@ -517,12 +743,33 @@ internal static class SiteBarSetup
                     IsAllProfiles = true,
                     ProfileCount = registeredProfiles.Count
                 });
-                profileChoices.SelectedIndex = 0;
+                profileChoices.SelectedIndex = profileChoices.Items.Count - 1;
             }
-            else intro.Text = "No registered Firefox profile was found. Use Browse to select an existing profile folder.";
+            else
+            {
+                intro.Text = "No Firefox profiles were detected. Use Browse to select an existing profile.";
+            }
 
+            UpdateProfilesHint();
             RefreshInstalledState();
             AcceptButton = installButton;
+        }
+
+        private void UpdateProfilesHint()
+        {
+            FirefoxProfileOption selected = profileChoices.SelectedItem as FirefoxProfileOption;
+            if (selected == null)
+            {
+                profilesHint.Text = "Choose an existing Firefox profile to continue.";
+            }
+            else if (selected.IsAllProfiles)
+            {
+                profilesHint.Text = "SiteBar will be installed in all " + selected.ProfileCount + " detected profiles. This is the default.";
+            }
+            else
+            {
+                profilesHint.Text = "SiteBar will be installed only in this profile. Choose All profiles to include the others.";
+            }
         }
 
         private bool IsInstalled
@@ -562,24 +809,27 @@ internal static class SiteBarSetup
             profileLabel.Visible = !installed;
             profileChoices.Visible = !installed;
             browseProfileButton.Visible = !installed;
-            details.SetBounds(24, installed ? 112 : 239, 650, installed ? 205 : 93);
+            details.SetBounds(20, installed ? 112 : 250, 580, installed ? 235 : 72);
+            details.ScrollBars = installed ? ScrollBars.Vertical : ScrollBars.None;
             installConsent.Visible = !installed;
             installButton.Visible = !installed;
             updateButton.Visible = installed;
             uninstallButton.Visible = installed;
-            closeButton.SetBounds(574, 454, 100, 32);
+            profilesHint.Visible = !installed;
+            closeButton.SetBounds(500, 400, 100, 30);
+            closeButton.Text = installed ? "Close" : "Cancel";
             heading.Text = installed ? "SiteBar is installed" : "SiteBar for Firefox";
             if (installed)
             {
                 string firefoxExe = ReadSavedPath("firefox.path");
                 string selectedProfiles = ReadSavedPath("profiles.path");
                 if (String.IsNullOrEmpty(selectedProfiles)) selectedProfiles = ReadSavedPath("profile.path");
-                intro.Text = "Manage SiteBar in the Firefox profile or profiles selected during setup.";
+                intro.Text = "SiteBar loads automatically in the Firefox profiles selected during setup.";
                 details.Text = "Firefox: " + (String.IsNullOrEmpty(firefoxExe) ? "(path not recorded)" : firefoxExe) +
                     "\r\n\r\nFirefox profile(s): " + (String.IsNullOrEmpty(selectedProfiles) ? "(path not recorded)" : selectedProfiles.Replace(Environment.NewLine, "; ")) +
-                    "\r\n\r\nSiteBar loads automatically whenever you open Firefox with one of these profiles. Update files copies the current SiteBar files into the app folder. Uninstall removes SiteBar's files while preserving profile data.";
+                    "\r\n\r\nUse Update files to copy a newer SiteBar version. Your profile data and Firefox settings remain. Uninstall removes the SiteBar files.";
                 updateButton.Enabled = HasCompleteSourceBundle(ApplicationRoot) || HasCompleteSourceBundle(sourceRoot);
-                status.Text = updateButton.Enabled ? "Updates do not reinstall AutoConfig." : "The local SiteBar app files are missing. Run Setup from the downloaded package to restore them.";
+                status.Text = updateButton.Enabled ? "Updates do not reinstall Firefox startup settings." : "The local SiteBar app files are missing. Run Setup from the downloaded package to restore them.";
             }
             else
             {
@@ -667,7 +917,7 @@ internal static class SiteBarSetup
         {
             if (IsFirefoxRunning())
             {
-                MessageBox.Show(this, "Close all Firefox windows and try again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Close Firefox before installing. Save your work and close every Firefox window, then try again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             if (!HasCompleteSourceBundle(sourceRoot))
@@ -709,7 +959,10 @@ internal static class SiteBarSetup
                 }
                 RemoveLegacyLaunchShortcuts();
                 CreateSetupShortcut();
-                status.Text = "Files updated. Restart Firefox to load the updated SiteBar files.";
+                int repairedShortcuts = RepairStaleFirefoxShortcuts(ReadSavedPath("firefox.path"));
+                status.Text = repairedShortcuts > 0
+                    ? "Files updated. Repaired " + repairedShortcuts + " broken Firefox shortcut(s). Restart Firefox to load the updates."
+                    : "Files updated. Restart Firefox to load the updated SiteBar files.";
             }
             catch (Exception error)
             {
@@ -721,16 +974,17 @@ internal static class SiteBarSetup
         {
             if (IsFirefoxRunning())
             {
-                MessageBox.Show(this, "Close all Firefox windows and try again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(this, "Close Firefox before uninstalling. Save your work and close every Firefox window, then try again.", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
             DialogResult answer = MessageBox.Show(
                 this,
-                "Remove SiteBar's AutoConfig files and its files from the selected Firefox profile or profiles? Profile data, including history, cookies, and saved logins, will be kept.",
+                "Remove SiteBar from the selected Firefox profiles? Your bookmarks, passwords, history, and other profile data will be kept.",
                 "Uninstall SiteBar",
                 MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning);
             if (answer != DialogResult.Yes) return;
+            firefoxPathBeforeUninstall = ReadSavedPath("firefox.path");
             StartElevatedAction("--worker-uninstall", "", "");
         }
 
@@ -824,14 +1078,20 @@ internal static class SiteBarSetup
             {
                 RemoveLegacyLaunchShortcuts();
                 CreateSetupShortcut();
+                int repairedShortcuts = RepairStaleFirefoxShortcuts(ReadSavedPath("firefox.path"));
                 RefreshInstalledState();
-                status.Text = "Installation complete. Open Firefox with a profile selected during setup to use SiteBar.";
+                status.Text = repairedShortcuts > 0
+                    ? "Installation complete. Repaired " + repairedShortcuts + " broken Firefox shortcut(s)."
+                    : "Installation complete. SiteBar loads in the selected Firefox profile(s).";
             }
             else
             {
                 RemoveShortcuts();
-                status.Text = "SiteBar was uninstalled. The selected Firefox profile data was kept.";
                 RefreshInstalledState();
+                bool restoredFirefoxShortcut = EnsureDesktopFirefoxShortcut(firefoxPathBeforeUninstall);
+                status.Text = restoredFirefoxShortcut
+                    ? "SiteBar was removed. The Firefox desktop shortcut was restored; profile data was kept."
+                    : "SiteBar was removed. The Firefox desktop shortcut remains unchanged; profile data was kept.";
             }
         }
 
