@@ -48,9 +48,3 @@ SiteBar uses your installed Firefox with a dedicated profile. Your regular Firef
 3. Double-click **SiteBarSetup.exe**.
 4. Choose the Firefox installation, review the AutoConfig change shown in Setup, tick the acknowledgement, and click **Install**.
 5. Approve the Windows administrator prompt. Setup creates the separate SiteBar profile and adds a desktop shortcut.
-
-Open **SiteBar for Firefox** from the desktop to start it. Use **SiteBar Setup** in the Start menu later to update the app files or uninstall SiteBar. Uninstall keeps the dedicated profile and its data.
-
-No PowerShell commands or development tools are needed to install a prepared release. The Setup app handles the installation and Windows displays an administrator prompt for the Firefox configuration change. Read the [installation guide](docs/INSTALLATION-FIREFOX.md) for what changes and troubleshooting.
-
-To prepare a local release package from source, run `tools\Build-ReleasePackage.ps1`. It creates **dist\SiteBar-for-Firefox-Windows.zip**. A GitHub source-code ZIP does not include the compiled Setup app; release users should download the prepared ZIP from **Releases**.
