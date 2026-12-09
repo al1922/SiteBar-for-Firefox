@@ -41,10 +41,12 @@ Show the tools and cards you want, arrange them to suit your habits, and enable 
 
 ### Install in your existing Firefox
 
-SiteBar uses your installed Firefox with a dedicated profile. Your regular Firefox profile, bookmarks, cookies, history, and saved logins remain separate.
+SiteBar installs into a Firefox profile you select, or into all profiles registered in your Windows account. It keeps each profile's data and language.
 
 1. Download the [latest Windows installer package (ZIP)](https://github.com/al1922/SiteBar-for-Firefox/releases/latest/download/SiteBar-for-Firefox-Windows.zip) and extract it. You do not need to clone the repository or download its source-code archive.
 2. Close all Firefox windows.
 3. Double-click **SiteBarSetup.exe**.
-4. Choose the Firefox installation, review the AutoConfig change shown in Setup, tick the acknowledgement, and click **Install**.
-5. Approve the Windows administrator prompt. Setup creates the separate SiteBar profile and adds a desktop shortcut.
+4. Choose the Firefox installation and one profile or **All profiles**, review the AutoConfig change, and click **Install**.
+5. Approve the Windows administrator prompt. Setup adds SiteBar to the selected profile or profiles.
+
+After installation, open Firefox in the usual way. SiteBar loads automatically whenever Firefox opens a profile where it is installed, regardless of which Firefox shortcut, pinned icon, or launch method you use. Choose **All profiles** to enable it in every profile registered in your Windows account.

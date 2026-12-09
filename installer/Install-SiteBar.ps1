@@ -2,6 +2,7 @@
 param(
   [string]$FirefoxPath,
   [string]$ProfilePath,
+  [switch]$AllProfiles,
   [switch]$ApprovedFromGui
 )
 
@@ -48,9 +49,9 @@ function Get-RegisteredFirefoxProfiles {
   $entries = @()
   $current = $null
   foreach ($line in Get-Content -LiteralPath $profilesIni) {
-    if ($line -match '^\[(Profile\d+)\]$') {
+    if ($line -match '^\[([^\]]+)\]$') {
       if ($current) { $entries += $current }
-      $current = @{}
+      $current = if ($matches[1] -match '^Profile\d+$') { @{} } else { $null }
       continue
     }
     if ($current -and $line -match '^([^=]+)=(.*)$') {
@@ -62,13 +63,18 @@ function Get-RegisteredFirefoxProfiles {
   foreach ($entry in $entries) {
     if (-not $entry.Path) { continue }
     $path = if ($entry.IsRelative -eq '1') {
-      Join-Path $profilesRoot $entry.Path
+      Join-Path $profilesRoot ([string]$entry.Path -replace '/', '\')
     } else {
-      $entry.Path
+      [string]$entry.Path
     }
+    $resolvedPath = [System.IO.Path]::GetFullPath($path)
+    if (-not (Test-Path -LiteralPath $resolvedPath -PathType Container) -or
+        -not (Test-Path -LiteralPath (Join-Path $resolvedPath 'prefs.js') -PathType Leaf)) { continue }
+    $profileName = if ($entry.Name) { [string]$entry.Name } else { Split-Path -Leaf $resolvedPath }
     [pscustomobject]@{
-      Name = [string]$entry.Name
-      Path = [System.IO.Path]::GetFullPath($path)
+      Name = $profileName
+      Path = $resolvedPath
+      IsDefault = $entry.Default -eq '1'
     }
   }
 }
@@ -101,43 +107,50 @@ if ($conflicts.Count -gt 0) {
   throw "Wykryto istniejący AutoConfig. Instalator niczego nie nadpisze: $($conflicts -join ', ')"
 }
 
-if (-not $ProfilePath) {
-  $ProfilePath = Join-Path $localDataRoot 'FirefoxProfile'
-}
-$ProfilePath = [System.IO.Path]::GetFullPath($ProfilePath)
 $projectPrefix = $projectRoot.TrimEnd('\') + '\'
-if ($ProfilePath.StartsWith($projectPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-  throw 'Profil Firefoksa musi być poza folderem projektu. Wybierz osobny katalog, np. %LOCALAPPDATA%\SiteBar\FirefoxProfile.'
+if ($AllProfiles) {
+  $ProfilePaths = @(Get-RegisteredFirefoxProfiles | Sort-Object @{ Expression = 'IsDefault'; Descending = $true }, Name | Select-Object -ExpandProperty Path)
+  if ($ProfilePaths.Count -eq 0) {
+    throw 'No existing Firefox profiles were found in this Windows account.'
+  }
+} else {
+  if (-not $ProfilePath) {
+    throw 'Select an existing Firefox profile and pass its folder with -ProfilePath.'
+  }
+  $ProfilePaths = @([System.IO.Path]::GetFullPath($ProfilePath))
 }
-$registeredMatch = Get-RegisteredFirefoxProfiles | Where-Object {
-  [string]::Equals($_.Path.TrimEnd('\'), $ProfilePath.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)
-} | Select-Object -First 1
-if ($registeredMatch -and $registeredMatch.Name -notlike 'SiteBar*') {
-  throw "Wybrany profil jest zarejestrowany jako '$($registeredMatch.Name)' i może być profilem głównym. Wybierz osobną ścieżkę -ProfilePath."
+$ProfilePaths = @($ProfilePaths | Select-Object -Unique)
+foreach ($candidateProfilePath in $ProfilePaths) {
+  if ($candidateProfilePath.StartsWith($projectPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'A Firefox profile must be outside the SiteBar project folder.'
+  }
+  if (-not (Test-Path -LiteralPath $candidateProfilePath -PathType Container) -or
+      -not (Test-Path -LiteralPath (Join-Path $candidateProfilePath 'prefs.js') -PathType Leaf)) {
+    throw "The selected folder is not an existing Firefox profile (prefs.js was not found): $candidateProfilePath"
+  }
 }
-
-$profileExists = Test-Path -LiteralPath $ProfilePath
-if ($profileExists -and -not (Test-Path -LiteralPath (Join-Path $ProfilePath 'prefs.js'))) {
-  throw 'Wybrany katalog profilu istnieje, ale nie wygląda na profil Firefoksa. Wybierz nieistniejącą ścieżkę albo istniejący profil.'
-}
+$ProfilePath = $ProfilePaths[0]
 $sourceIcons = @(Get-ChildItem -LiteralPath (Join-Path $sourceChrome 'icons') -File -Filter 'sitebar-*.svg')
 $sourceLocale = Join-Path $sourceChrome 'locales\sitebar-locales.js'
-$profileChrome = Join-Path $ProfilePath 'chrome'
-$profileIconDirectory = Join-Path $profileChrome 'icons'
-$profileLocaleDirectory = Join-Path $profileChrome 'locales'
-$profileTargets = @((Join-Path $profileChrome 'sitebar.uc.js'), (Join-Path $profileLocaleDirectory 'sitebar-locales.js')) + @(
-  $sourceIcons | ForEach-Object { Join-Path $profileIconDirectory $_.Name }
-)
+$profileTargets = @()
+foreach ($candidateProfilePath in $ProfilePaths) {
+  $candidateChrome = Join-Path $candidateProfilePath 'chrome'
+  $candidateIconDirectory = Join-Path $candidateChrome 'icons'
+  $candidateLocaleDirectory = Join-Path $candidateChrome 'locales'
+  $profileTargets += (Join-Path $candidateChrome 'sitebar.uc.js')
+  $profileTargets += (Join-Path $candidateLocaleDirectory 'sitebar-locales.js')
+  $profileTargets += @($sourceIcons | ForEach-Object { Join-Path $candidateIconDirectory $_.Name })
+}
 $profileConflicts = @($profileTargets | Where-Object { Test-Path -LiteralPath $_ })
 if ($profileConflicts.Count -gt 0) {
-  throw "W profilu są już pliki o nazwach używanych przez SiteBar. Instalator niczego nie nadpisze: $($profileConflicts -join ', '). Wybierz nowy profil albo usuń/przenieś te pliki samodzielnie."
+  throw "A selected profile already contains files used by SiteBar. Nothing was overwritten: $($profileConflicts -join ', '). Choose another profile or remove the conflicting files yourself."
 }
 
 $firefoxVersion = (Get-Item -LiteralPath $firefoxExe).VersionInfo.ProductVersion
 Write-Host ''
 Write-Host 'SiteBar zainstaluje się w wybranej instalacji Firefoksa:' -ForegroundColor Yellow
 Write-Host "  Firefox: $firefoxExe ($firefoxVersion)"
-Write-Host "  Profil SiteBar: $ProfilePath"
+Write-Host "  Firefox profile(s): $($ProfilePaths -join '; ')"
 Write-Host '  Zmieni pliki defaults\pref\autoconfig.js oraz mozilla.cfg.'
 Write-Host 'AutoConfig działa na poziomie instalacji Firefoksa, nie pojedynczego profilu.' -ForegroundColor Red
 Write-Host 'Sandbox AutoConfig zostanie wyłączony dla tej instalacji. Skrypt SiteBar załaduje się tylko w profilu zawierającym chrome\sitebar.uc.js.' -ForegroundColor Red
@@ -152,36 +165,28 @@ if (-not $ApprovedFromGui) {
   Write-Output 'Installation confirmed in SiteBar Setup.'
 }
 
-if (-not $profileExists) {
-  $profileParent = Split-Path -Parent $ProfilePath
-  if (-not (Test-Path -LiteralPath $profileParent)) {
-    $null = New-Item -ItemType Directory -Force -Path $profileParent
-  }
-  $profileName = 'SiteBar' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
-  $createArguments = '-CreateProfile "' + $profileName + ' ' + $ProfilePath + '"'
-  $creation = Start-Process -FilePath $firefoxExe -ArgumentList $createArguments -PassThru -Wait -WindowStyle Hidden
-  if ($creation.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $ProfilePath)) {
-    throw 'Firefox nie utworzył osobnego profilu SiteBar.'
-  }
-}
-
 $siteBarDataDir = Split-Path -Parent $manifestPath
 $null = New-Item -ItemType Directory -Force -Path $siteBarDataDir
 
 $installedTargets = @()
 try {
-  $null = New-Item -ItemType Directory -Force -Path $profileIconDirectory
-  $null = New-Item -ItemType Directory -Force -Path $profileLocaleDirectory
-  $profileScriptTarget = Join-Path $profileChrome 'sitebar.uc.js'
-  Copy-Item -LiteralPath (Join-Path $sourceChrome 'sitebar.uc.js') -Destination $profileScriptTarget
-  $installedTargets += $profileScriptTarget
-  $profileLocaleTarget = Join-Path $profileLocaleDirectory 'sitebar-locales.js'
-  Copy-Item -LiteralPath $sourceLocale -Destination $profileLocaleTarget
-  $installedTargets += $profileLocaleTarget
-  foreach ($icon in $sourceIcons) {
-    $profileIconTarget = Join-Path $profileIconDirectory $icon.Name
-    Copy-Item -LiteralPath $icon.FullName -Destination $profileIconTarget
-    $installedTargets += $profileIconTarget
+  foreach ($candidateProfilePath in $ProfilePaths) {
+    $candidateChrome = Join-Path $candidateProfilePath 'chrome'
+    $candidateIconDirectory = Join-Path $candidateChrome 'icons'
+    $candidateLocaleDirectory = Join-Path $candidateChrome 'locales'
+    $null = New-Item -ItemType Directory -Force -Path $candidateIconDirectory
+    $null = New-Item -ItemType Directory -Force -Path $candidateLocaleDirectory
+    $profileScriptTarget = Join-Path $candidateChrome 'sitebar.uc.js'
+    Copy-Item -LiteralPath (Join-Path $sourceChrome 'sitebar.uc.js') -Destination $profileScriptTarget
+    $installedTargets += $profileScriptTarget
+    $profileLocaleTarget = Join-Path $candidateLocaleDirectory 'sitebar-locales.js'
+    Copy-Item -LiteralPath $sourceLocale -Destination $profileLocaleTarget
+    $installedTargets += $profileLocaleTarget
+    foreach ($icon in $sourceIcons) {
+      $profileIconTarget = Join-Path $candidateIconDirectory $icon.Name
+      Copy-Item -LiteralPath $icon.FullName -Destination $profileIconTarget
+      $installedTargets += $profileIconTarget
+    }
   }
 
   Copy-Item -LiteralPath (Join-Path $firefoxAutoConfigSource 'defaults\pref\autoconfig.js') -Destination $autoConfigJsTarget
@@ -189,14 +194,22 @@ try {
   Copy-Item -LiteralPath (Join-Path $firefoxAutoConfigSource 'mozilla.cfg') -Destination $mozillaCfgTarget
   $installedTargets += $mozillaCfgTarget
 
-  [System.IO.File]::WriteAllText((Join-Path $siteBarDataDir 'firefox.path'), $firefoxExe, [System.Text.UTF8Encoding]::new($false))
-  [System.IO.File]::WriteAllText((Join-Path $siteBarDataDir 'profile.path'), $ProfilePath, [System.Text.UTF8Encoding]::new($false))
+  $firefoxPathFile = Join-Path $siteBarDataDir 'firefox.path'
+  $profilePathFile = Join-Path $siteBarDataDir 'profile.path'
+  $profilePathsFile = Join-Path $siteBarDataDir 'profiles.path'
+  [System.IO.File]::WriteAllText($firefoxPathFile, $firefoxExe, [System.Text.UTF8Encoding]::new($false))
+  $installedTargets += $firefoxPathFile
+  [System.IO.File]::WriteAllText($profilePathFile, $ProfilePath, [System.Text.UTF8Encoding]::new($false))
+  $installedTargets += $profilePathFile
+  [System.IO.File]::WriteAllText($profilePathsFile, (($ProfilePaths -join [Environment]::NewLine) + [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false))
+  $installedTargets += $profilePathsFile
 
   $manifest = [ordered]@{
     formatVersion = 1
     firefoxExe = $firefoxExe
     firefoxDirectory = $firefoxDirectory
     profilePath = $ProfilePath
+    profilePaths = @($ProfilePaths)
     installedFiles = @(
       [ordered]@{ relativePath = 'defaults\pref\autoconfig.js'; sha256 = (Get-FileHash -LiteralPath $autoConfigJsTarget -Algorithm SHA256).Hash },
       [ordered]@{ relativePath = 'mozilla.cfg'; sha256 = (Get-FileHash -LiteralPath $mozillaCfgTarget -Algorithm SHA256).Hash }
@@ -211,5 +224,5 @@ try {
   throw
 }
 
-Write-Output "SiteBar zainstalowany. Profil i logowania pozostają w: $ProfilePath"
-Write-Output 'Uruchom launcher\SiteBarFirefoxLauncher.exe, aby otworzyć osobny profil SiteBar w zainstalowanym Firefoksie.'
+Write-Output "SiteBar installed in Firefox profile(s): $($ProfilePaths -join '; ')"
+Write-Output 'SiteBar loads automatically whenever Firefox opens one of the selected profiles.'

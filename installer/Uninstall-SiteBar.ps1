@@ -29,7 +29,8 @@ if ([System.IO.Path]::GetFileName($firefoxExe) -ine 'firefox.exe' -or
     -not [string]::Equals((Split-Path -Parent $firefoxExe), $firefoxDirectory, [System.StringComparison]::OrdinalIgnoreCase)) {
   throw 'Manifest instalacji nie wskazuje zgodnie na katalog programu Firefoksa. Nie wprowadzono zmian.'
 }
-$profilePath = [System.IO.Path]::GetFullPath([string]$manifest.profilePath)
+$profilePathValues = if ($manifest.profilePaths) { @($manifest.profilePaths) } else { @($manifest.profilePath) }
+$profilePaths = @($profilePathValues | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetFullPath([string]$_) } | Select-Object -Unique)
 $globalFiles = @(
   [pscustomobject]@{
     Path = Join-Path $firefoxDirectory 'defaults\pref\autoconfig.js'
@@ -51,7 +52,7 @@ foreach ($file in $globalFiles) {
 
 Write-Host ''
 Write-Host 'Odinstalator usunie wyłącznie pliki AutoConfig zgodne z manifestem SiteBar.' -ForegroundColor Yellow
-Write-Host "Pozostawi profil Firefoksa, ustawienia, cookies, historię i zapisane logowania: $profilePath"
+Write-Host "Pozostawi wybrane profile Firefoksa i ich dane: $($profilePaths -join '; ')"
 if ($modifiedGlobalFiles.Count -gt 0) {
   Write-Host 'Te pliki zmieniły się od instalacji i zostaną zachowane:' -ForegroundColor Red
   $modifiedGlobalFiles | ForEach-Object { Write-Host "  $_" }
@@ -78,56 +79,58 @@ foreach ($file in $globalFiles) {
 }
 
 $sourceChrome = Join-Path $projectRoot 'src\chrome'
-$profileChrome = Join-Path $profilePath 'chrome'
-$profileFiles = @()
-$sourceScript = Join-Path $sourceChrome 'sitebar.uc.js'
-if (Test-Path -LiteralPath $sourceScript) {
-  $profileFiles += [pscustomobject]@{ Source = $sourceScript; Target = (Join-Path $profileChrome 'sitebar.uc.js') }
-}
-$sourceLocale = Join-Path $sourceChrome 'locales\sitebar-locales.js'
-if (Test-Path -LiteralPath $sourceLocale) {
-  $profileFiles += [pscustomobject]@{ Source = $sourceLocale; Target = (Join-Path (Join-Path $profileChrome 'locales') 'sitebar-locales.js') }
-}
-$sourceIcons = Join-Path $sourceChrome 'icons'
-if (Test-Path -LiteralPath $sourceIcons) {
-  foreach ($icon in Get-ChildItem -LiteralPath $sourceIcons -File -Filter 'sitebar-*.svg') {
-    $profileFiles += [pscustomobject]@{ Source = $icon.FullName; Target = (Join-Path (Join-Path $profileChrome 'icons') $icon.Name) }
+foreach ($profilePath in $profilePaths) {
+  $profileChrome = Join-Path $profilePath 'chrome'
+  $profileFiles = @()
+  $sourceScript = Join-Path $sourceChrome 'sitebar.uc.js'
+  if (Test-Path -LiteralPath $sourceScript) {
+    $profileFiles += [pscustomobject]@{ Source = $sourceScript; Target = (Join-Path $profileChrome 'sitebar.uc.js') }
   }
-}
-foreach ($file in $profileFiles) {
-  if (-not (Test-Path -LiteralPath $file.Target)) { continue }
-  $sourceHash = (Get-FileHash -LiteralPath $file.Source -Algorithm SHA256).Hash
-  $targetHash = (Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash
-  if ($sourceHash -eq $targetHash) {
-    Remove-Item -LiteralPath $file.Target -Force
-  } else {
-    Write-Warning "Zachowano zmodyfikowany plik profilu: $($file.Target)"
+  $sourceLocale = Join-Path $sourceChrome 'locales\sitebar-locales.js'
+  if (Test-Path -LiteralPath $sourceLocale) {
+    $profileFiles += [pscustomobject]@{ Source = $sourceLocale; Target = (Join-Path (Join-Path $profileChrome 'locales') 'sitebar-locales.js') }
   }
-}
+  $sourceIcons = Join-Path $sourceChrome 'icons'
+  if (Test-Path -LiteralPath $sourceIcons) {
+    foreach ($icon in Get-ChildItem -LiteralPath $sourceIcons -File -Filter 'sitebar-*.svg') {
+      $profileFiles += [pscustomobject]@{ Source = $icon.FullName; Target = (Join-Path (Join-Path $profileChrome 'icons') $icon.Name) }
+    }
+  }
+  foreach ($file in $profileFiles) {
+    if (-not (Test-Path -LiteralPath $file.Target)) { continue }
+    $sourceHash = (Get-FileHash -LiteralPath $file.Source -Algorithm SHA256).Hash
+    $targetHash = (Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash
+    if ($sourceHash -eq $targetHash) {
+      Remove-Item -LiteralPath $file.Target -Force
+    } else {
+      Write-Warning "Zachowano zmodyfikowany plik profilu: $($file.Target)"
+    }
+  }
 
-$userJsPath = Join-Path $profilePath 'user.js'
-if (Test-Path -LiteralPath $userJsPath) {
-  $userJs = [System.IO.File]::ReadAllText($userJsPath)
-  $beginMarker = '// BEGIN SITEBAR MANAGED LOCALE'
-  $endMarker = '// END SITEBAR MANAGED LOCALE'
-  $beginIndex = $userJs.IndexOf($beginMarker, [System.StringComparison]::Ordinal)
-  $endIndex = if ($beginIndex -ge 0) {
-    $userJs.IndexOf($endMarker, $beginIndex + $beginMarker.Length, [System.StringComparison]::Ordinal)
-  } else { -1 }
-  if ($beginIndex -ge 0 -and $endIndex -ge 0) {
-    $endIndex += $endMarker.Length
-    $userJs = $userJs.Substring(0, $beginIndex) + $userJs.Substring($endIndex)
-    [System.IO.File]::WriteAllText($userJsPath, $userJs, [System.Text.UTF8Encoding]::new($false))
-    Write-Output 'Removed the SiteBar English locale setting from the dedicated profile.'
+  $userJsPath = Join-Path $profilePath 'user.js'
+  if (Test-Path -LiteralPath $userJsPath) {
+    $userJs = [System.IO.File]::ReadAllText($userJsPath)
+    $beginMarker = '// BEGIN SITEBAR MANAGED LOCALE'
+    $endMarker = '// END SITEBAR MANAGED LOCALE'
+    $beginIndex = $userJs.IndexOf($beginMarker, [System.StringComparison]::Ordinal)
+    $endIndex = if ($beginIndex -ge 0) {
+      $userJs.IndexOf($endMarker, $beginIndex + $beginMarker.Length, [System.StringComparison]::Ordinal)
+    } else { -1 }
+    if ($beginIndex -ge 0 -and $endIndex -ge 0) {
+      $endIndex += $endMarker.Length
+      $userJs = $userJs.Substring(0, $beginIndex) + $userJs.Substring($endIndex)
+      [System.IO.File]::WriteAllText($userJsPath, $userJs, [System.Text.UTF8Encoding]::new($false))
+      Write-Output "Removed the old SiteBar language override from $profilePath."
+    }
   }
 }
 
 if ($modifiedGlobalFiles.Count -eq 0) {
   Remove-Item -LiteralPath $manifestPath -Force
-  foreach ($pathFile in @((Join-Path $localDataRoot 'firefox.path'), (Join-Path $localDataRoot 'profile.path'))) {
+  foreach ($pathFile in @((Join-Path $localDataRoot 'firefox.path'), (Join-Path $localDataRoot 'profile.path'), (Join-Path $localDataRoot 'profiles.path'))) {
     if (Test-Path -LiteralPath $pathFile) { Remove-Item -LiteralPath $pathFile -Force }
   }
-  Write-Output 'Usunięto konfigurację SiteBar. Profil Firefoksa i jego dane pozostały na dysku.'
+  Write-Output 'SiteBar configuration was removed. Firefox profile data was kept.'
 } else {
   Write-Warning "Manifest pozostawiono w $manifestPath, ponieważ zmienione pliki AutoConfig wymagają ręcznego sprawdzenia."
 }

@@ -9,10 +9,9 @@ if (-not [string]::Equals((Split-Path -Parent $packageRoot), $distRoot, [System.
   throw 'The package output path must remain inside the project dist folder.'
 }
 
-& (Join-Path $projectRoot 'tools\Build-Launchers.ps1')
-if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'SiteBarSetup.exe')) -or
-    -not (Test-Path -LiteralPath (Join-Path $projectRoot 'launcher\SiteBarFirefoxLauncher.exe'))) {
-  throw 'The Setup app or Firefox launcher was not built.'
+& (Join-Path $projectRoot 'tools\Build-Setup.ps1')
+if (-not (Test-Path -LiteralPath (Join-Path $projectRoot 'SiteBarSetup.exe'))) {
+  throw 'The Setup app was not built.'
 }
 
 if (Test-Path -LiteralPath $packageRoot) {
@@ -28,11 +27,6 @@ foreach ($file in @('README.md', 'CHANGELOG.md', 'SiteBarSetup.exe')) {
 }
 foreach ($directory in @('src', 'installer')) {
   Copy-Item -LiteralPath (Join-Path $projectRoot $directory) -Destination $packageRoot -Recurse
-}
-$packageLauncher = Join-Path $packageRoot 'launcher'
-New-Item -ItemType Directory -Path $packageLauncher -Force | Out-Null
-foreach ($file in @('SiteBarFirefoxLauncher.cs', 'SiteBarFirefoxLauncher.exe', 'SiteBarSetup.cs')) {
-  Copy-Item -LiteralPath (Join-Path $projectRoot "launcher\$file") -Destination $packageLauncher
 }
 $docsRoot = Join-Path $packageRoot 'docs'
 New-Item -ItemType Directory -Path $docsRoot -Force | Out-Null

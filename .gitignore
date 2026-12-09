@@ -2,7 +2,7 @@
 /runtime/
 
 # Build outputs are created locally from the checked-in source.
-/launcher/*.exe
+/setup/*.exe
 /SiteBarSetup.exe
 /dist/
 *.pdb
