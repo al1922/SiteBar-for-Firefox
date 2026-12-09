@@ -14,3 +14,9 @@ Thumbs.db
 Desktop.ini
 *.user
 *.suo
+
+# Local Codex skill; keep it out of the public repository.
+/.agents/skills/sitebar-release/
+
+# Local Codex project instructions; keep them out of the public repository.
+/AGENTS.md
