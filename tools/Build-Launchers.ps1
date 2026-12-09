@@ -11,7 +11,6 @@ if (-not $compiler) {
 }
 
 $launchers = @(
-  @{ Source = 'launcher\SiteBarLauncher.cs'; Output = 'launcher\SiteBarLauncher.exe' },
   @{ Source = 'launcher\SiteBarFirefoxLauncher.cs'; Output = 'launcher\SiteBarFirefoxLauncher.exe' },
   @{ Source = 'launcher\SiteBarSetup.cs'; Output = 'SiteBarSetup.exe' }
 )
@@ -30,4 +29,4 @@ foreach ($launcher in $launchers) {
   }
 }
 
-Write-Output 'Built SiteBar launchers and the Setup application.'
+Write-Output 'Built the Firefox launcher and the Setup application.'
