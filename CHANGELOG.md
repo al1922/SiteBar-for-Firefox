@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.0 - 2026-12-09
 
 - Added a graphical Windows Setup app for installing, updating, launching, and uninstalling SiteBar without user-run PowerShell commands.
 - Added a local release packaging script that creates a ready-to-extract Windows ZIP for GitHub Releases.

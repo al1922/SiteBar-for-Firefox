@@ -43,7 +43,7 @@ Show the tools and cards you want, arrange them to suit your habits, and enable 
 
 SiteBar uses your installed Firefox with a dedicated profile. Your regular Firefox profile, bookmarks, cookies, history, and saved logins remain separate.
 
-1. Download **SiteBar-for-Firefox-Windows.zip** from the project's GitHub Releases page and extract the complete ZIP file.
+1. Download the [latest Windows installer package (ZIP)](https://github.com/al1922/SiteBar-for-Firefox/releases/latest/download/SiteBar-for-Firefox-Windows.zip) and extract it. You do not need to clone the repository or download its source-code archive.
 2. Close all Firefox windows.
 3. Double-click **SiteBarSetup.exe**.
 4. Choose the Firefox installation, review the AutoConfig change shown in Setup, tick the acknowledgement, and click **Install**.

@@ -25,7 +25,7 @@ Do not continue if you do not accept running AutoConfig with its sandbox disable
 
 ## Installation steps
 
-1. Download **SiteBar-for-Firefox-Windows.zip** from GitHub Releases and extract the complete archive to a folder.
+1. Download the [latest Windows installer package (ZIP)](https://github.com/al1922/SiteBar-for-Firefox/releases/latest/download/SiteBar-for-Firefox-Windows.zip) and extract it to a folder. You do not need the repository's source-code archive.
 2. Close all Firefox windows.
 3. Double-click **SiteBarSetup.exe**. Select the Firefox installation if more than one is listed.
 4. Read the AutoConfig notice, acknowledge it, and select **Install**.
